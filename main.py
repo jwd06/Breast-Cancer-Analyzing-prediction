@@ -1,22 +1,39 @@
-import pandas as pd 
+from pathlib import Path
 
-#read the dataset
-data = pd.read_csv("Breast_Cancer.csv")
-#strip whitespaces 
-data.columns = data.columns.str.strip()
-#columns to drop from the dataset
-columns_to_drop = ["differentiate", "Survival Months"]
-#modified data
-data = data.drop(columns=columns_to_drop)
-#turning dead or alive to binary 
-data["Status"] = data["Status"].map({"Alive" : 1, "Dead" : 0})
-#convert grade to number
-data["Grade"] = data["Grade"].astype(str).str.strip().replace({"anaplastic; Grade IV": "4"}).astype(int)
-#x-axis and y-axis
-y = data["Status"]
-x = data.drop(columns="Status")
+import pandas as pd
+
+DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
 
 
-print(data.head(10))
-print(data.shape)
-print(data["Status"].value_counts())
+def clean(data: pd.DataFrame) -> pd.DataFrame:
+    """Step 2 cleaning: only steps that don't learn from the data."""
+    data = data.copy()
+    #strip whitespaces
+    data.columns = data.columns.str.strip()
+    #strip whitespace from all text values
+    obj_cols = data.select_dtypes("object").columns
+    data[obj_cols] = data[obj_cols].apply(lambda col: col.str.strip())
+    #columns to drop from the dataset
+    columns_to_drop = ["differentiate", "Survival Months"]
+    #modified data
+    data = data.drop(columns=columns_to_drop)
+    #turning dead or alive to binary (Dead is the positive class)
+    data["Status"] = data["Status"].map({"Alive" : 0, "Dead" : 1})
+    #convert grade to number
+    data["Grade"] = data["Grade"].replace({"anaplastic; Grade IV": "4"}).astype(int)
+    #verify no NaNs were introduced during cleaning
+    assert data.isna().sum().sum() == 0, "NaNs introduced during cleaning"
+    return data
+
+
+if __name__ == "__main__":
+    #read the dataset
+    data = clean(pd.read_csv(DATA_PATH))
+    print(data["Status"].value_counts(dropna=False))
+    print(data["Grade"].value_counts(dropna=False))
+    #features and target
+    y = data["Status"]
+    x = data.drop(columns="Status")
+
+    print(data.head(10))
+    print(data.shape)
