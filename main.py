@@ -1,5 +1,5 @@
 from pathlib import Path
-
+from sklearn.model_selection import train_test_split
 import pandas as pd
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
@@ -35,5 +35,17 @@ if __name__ == "__main__":
     y = data["Status"]
     x = data.drop(columns="Status")
 
-    print(data.head(10))
-    print(data.shape)
+    #train/test split
+    x_train, x_test, y_train, y_test = train_test_split(
+
+        x, y, 
+        test_size = 0.2,
+        stratify = y,
+        random_state = 42
+    )
+
+    #test values, need to be change later 
+    print(y_train.value_counts(normalize=True))
+    print(y_test.value_counts(normalize=True))  
+    print(x_train.shape, x_test.shape)
+    print(y_train.mean(), y_test.mean())
