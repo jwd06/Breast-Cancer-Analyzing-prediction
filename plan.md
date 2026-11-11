@@ -45,7 +45,7 @@
 - [ ] Quick EDA: distributions of numeric features, Status rate by category
 ### 2. Clean (pandas)
 Only steps that don't learn from the data go here.
-- [ ] Strip whitespace from column names (`df.columns.str.strip()`)
+- [ ] Strip whitespace from column names (`data.columns.str.strip()`)
 - [ ] Strip whitespace from string values
 - [ ] Drop `differentiate` and `Survival Months`
 - [ ] Map `Status`: `{"Alive": 0, "Dead": 1}`
@@ -93,6 +93,6 @@ Only steps that don't learn from the data go here.
 - [ ] Sanity-check results against clinical knowledge (e.g. node positivity, stage, and hormone status should matter)
 ### 9. Save and predict
 - [ ] Save the pipeline with `joblib.dump(best_model, "model.joblib")`
-- [ ] Write a `predict(new_df)` helper that applies the step 2 cleaning, then `best_model.predict_proba`
+- [ ] Write a `predict(new_data)` helper that applies the step 2 cleaning, then `best_model.predict_proba`
 - [ ] Test it on a few sample rows
 ---
