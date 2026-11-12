@@ -1,5 +1,8 @@
 from pathlib import Path
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from category_encoders import TargetEncoder
+from xgboost import XGBClassifier
 import pandas as pd
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
@@ -49,3 +52,12 @@ if __name__ == "__main__":
     print(y_test.value_counts(normalize=True))  
     print(x_train.shape, x_test.shape)
     print(y_train.mean(), y_test.mean())
+
+    #building a pipeline for training
+    estimators = [
+
+        ('encoders', TargetEncoder()),
+        ('clf', XGBClassifier(random_state=8))
+    ]
+    pipeline = Pipeline(steps=estimators)
+    pipeline
