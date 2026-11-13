@@ -3,6 +3,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OrdinalEncoder, OneHotEncoder
+from sklearn.model_selection import StratifiedKFold, cross_validate
 from xgboost import XGBClassifier
 import pandas as pd
 
@@ -90,3 +91,13 @@ if __name__ == "__main__":
     ("model", XGBClassifier(scale_pos_weight=(y_train == 0).sum() / (y_train == 1).sum(),
                             eval_metric="logloss", random_state=42)),
     ])
+
+    cross_val = StratifiedKFold(n_splits=5, shuffle=True, random_state=8)
+    baseline = cross_validate(
+        pipeline, x_train, y_train,
+        cv = cross_val,
+        scoring = {"roc_auc" : "roc_auc", "pr_auc": "average_precision"},
+    )
+
+    print(f"Baseline ROC-AUC: {baseline['test_roc_auc'].mean():.3f} ± {baseline['test_roc_auc'].std():.3f}")
+    print(f"Baseline PR-AUC:  {baseline['test_pr_auc'].mean():.3f} ± {baseline['test_pr_auc'].std():.3f}")
