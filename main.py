@@ -1,7 +1,8 @@
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from category_encoders import TargetEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OrdinalEncoder, OneHotEncoder
 from xgboost import XGBClassifier
 import pandas as pd
 
@@ -54,10 +55,38 @@ if __name__ == "__main__":
     print(y_train.mean(), y_test.mean())
 
     #building a pipeline for training
-    estimators = [
-
-        ('encoders', TargetEncoder()),
-        ('clf', XGBClassifier(random_state=8))
+    numeric = [
+        "Age",
+        "Tumor Size",
+        "Regional Node Examined",
+        "Reginol Node Positive",
+        "Grade"
     ]
-    pipeline = Pipeline(steps=estimators)
-    pipeline
+    ordinal = [
+        "T Stage",
+        "N Stage",
+        "6th Stage",
+    ]
+    nominal = [
+        "Race",
+        "Marital Status",
+        "A Stage",
+        "Estrogen Status",
+        "Progesterone Status"
+    ]
+
+    preprocessor = ColumnTransformer([
+        ("num", "passthrough", numeric),
+        ("ord", OrdinalEncoder(categories=[
+            ["T1", "T2", "T3", "T4"],
+            ["N1", "N2", "N3"],
+            ["IIA", "IIB", "IIIA", "IIIB", "IIIC"],
+        ]), ordinal),
+        ("nom", OneHotEncoder(handle_unknown="ignore", drop="if_binary"), nominal),
+    ])
+
+    pipeline = Pipeline([
+    ("preprocess", preprocessor),
+    ("model", XGBClassifier(scale_pos_weight=(y_train == 0).sum() / (y_train == 1).sum(),
+                            eval_metric="logloss", random_state=42)),
+    ])
