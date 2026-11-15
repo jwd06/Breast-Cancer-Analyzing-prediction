@@ -3,7 +3,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OrdinalEncoder, OneHotEncoder
-from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.model_selection import StratifiedKFold, cross_validate, RandomizedSearchCV
+from scipy.stats import randint, uniform, loguniform
 from xgboost import XGBClassifier
 import pandas as pd
 
@@ -89,7 +90,9 @@ if __name__ == "__main__":
     pipeline = Pipeline([
     ("preprocess", preprocessor),
     ("model", XGBClassifier(scale_pos_weight=(y_train == 0).sum() / (y_train == 1).sum(),
-                            eval_metric="logloss", random_state=42)),
+                            eval_metric="logloss", random_state=42,
+                            #1 thread per model; parallelism comes from the search's n_jobs
+                            n_jobs=1)),
     ])
 
     cross_val = StratifiedKFold(n_splits=5, shuffle=True, random_state=8)
@@ -101,3 +104,41 @@ if __name__ == "__main__":
 
     print(f"Baseline ROC-AUC: {baseline['test_roc_auc'].mean():.3f} ± {baseline['test_roc_auc'].std():.3f}")
     print(f"Baseline PR-AUC:  {baseline['test_pr_auc'].mean():.3f} ± {baseline['test_pr_auc'].std():.3f}")
+
+    #step 6: hyperparameter tuning
+    #distributions are (loc, scale) for uniform -> range [loc, loc + scale]
+    param_distributions = {
+        "model__n_estimators": randint(100, 1001),
+        "model__max_depth": randint(2, 9),
+        "model__learning_rate": loguniform(0.01, 0.3),
+        "model__subsample": uniform(0.6, 0.4),
+        "model__colsample_bytree": uniform(0.6, 0.4),
+        "model__min_child_weight": randint(1, 11),
+        "model__gamma": uniform(0, 5),
+        "model__scale_pos_weight": uniform(1, 6),
+    }
+
+    search = RandomizedSearchCV(
+        pipeline,
+        param_distributions=param_distributions,
+        n_iter=60,
+        #same folds as the baseline so the comparison is fair
+        cv=cross_val,
+        scoring={"roc_auc": "roc_auc", "pr_auc": "average_precision"},
+        #PR-AUC focuses on the minority (Dead) class
+        refit="pr_auc",
+        n_jobs=-1,
+        random_state=42,
+    )
+    search.fit(x_train, y_train)
+
+    best = search.best_index_
+    results = search.cv_results_
+    print("Best params:")
+    for name, value in search.best_params_.items():
+        print(f"  {name}: {value:.4g}" if isinstance(value, float) else f"  {name}: {value}")
+    print(f"Tuned ROC-AUC: {results['mean_test_roc_auc'][best]:.3f} ± {results['std_test_roc_auc'][best]:.3f}")
+    print(f"Tuned PR-AUC:  {results['mean_test_pr_auc'][best]:.3f} ± {results['std_test_pr_auc'][best]:.3f}")
+
+    #already refit on the full training set; evaluated on the test set in step 7
+    best_model = search.best_estimator_
