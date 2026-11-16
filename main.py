@@ -3,9 +3,15 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OrdinalEncoder, OneHotEncoder
-from sklearn.model_selection import StratifiedKFold, cross_validate, RandomizedSearchCV
+from sklearn.model_selection import StratifiedKFold, cross_validate, RandomizedSearchCV, cross_val_predict
+from sklearn.metrics import (
+    roc_auc_score, average_precision_score, classification_report, confusion_matrix,
+    precision_recall_curve, RocCurveDisplay, PrecisionRecallDisplay,
+)
 from scipy.stats import randint, uniform, loguniform
 from xgboost import XGBClassifier
+import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
@@ -142,3 +148,48 @@ if __name__ == "__main__":
 
     #already refit on the full training set; evaluated on the test set in step 7
     best_model = search.best_estimator_
+
+    #step 7: evaluate on the test set (once)
+    proba = best_model.predict_proba(x_test)[:, 1]
+    test_roc_auc = roc_auc_score(y_test, proba)
+    test_pr_auc = average_precision_score(y_test, proba)
+    print(f"Test ROC-AUC: {test_roc_auc:.3f}")
+    print(f"Test PR-AUC:  {test_pr_auc:.3f}")
+
+    def report(threshold):
+        pred = (proba >= threshold).astype(int)
+        print(f"\nThreshold {threshold:.3f}")
+        print(classification_report(y_test, pred, target_names=["Alive", "Dead"], digits=3))
+        print("Confusion matrix (rows = true, cols = predicted; Alive, Dead):")
+        print(confusion_matrix(y_test, pred))
+
+    report(0.5)
+
+    #threshold tuning: pick it from out-of-fold training predictions so the test set stays untouched
+    oof = cross_val_predict(best_model, x_train, y_train, cv=cross_val, method="predict_proba")[:, 1]
+    precision, recall, thresholds = precision_recall_curve(y_train, oof)
+    #precision/recall have one more entry than thresholds; drop the last point
+    f1 = np.divide(2 * precision * recall, precision + recall,
+                   out=np.zeros_like(precision), where=(precision + recall) > 0)[:-1]
+    best_threshold = thresholds[f1.argmax()]
+    print(f"\nF1-optimal threshold (out-of-fold, training set): {best_threshold:.3f}")
+    report(best_threshold)
+
+    #compare against the baseline: cross_validate only fit clones, so fit it here
+    pipeline.fit(x_train, y_train)
+    baseline_proba = pipeline.predict_proba(x_test)[:, 1]
+    print(f"\n{'Test set':<10}{'ROC-AUC':>10}{'PR-AUC':>10}")
+    print(f"{'Baseline':<10}{roc_auc_score(y_test, baseline_proba):>10.3f}"
+          f"{average_precision_score(y_test, baseline_proba):>10.3f}")
+    print(f"{'Tuned':<10}{test_roc_auc:>10.3f}{test_pr_auc:>10.3f}")
+
+    #ROC and precision-recall curves
+    fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=(12, 5))
+    RocCurveDisplay.from_predictions(y_test, baseline_proba, name="Baseline", ax=ax_roc)
+    RocCurveDisplay.from_predictions(y_test, proba, name="Tuned", ax=ax_roc, plot_chance_level=True)
+    PrecisionRecallDisplay.from_predictions(y_test, baseline_proba, name="Baseline", ax=ax_pr)
+    PrecisionRecallDisplay.from_predictions(y_test, proba, name="Tuned", ax=ax_pr, plot_chance_level=True)
+    ax_roc.set_title("ROC curve (test set)")
+    ax_pr.set_title("Precision-recall curve (test set)")
+    plt.tight_layout()
+    plt.show()
