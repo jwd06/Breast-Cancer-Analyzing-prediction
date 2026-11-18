@@ -13,6 +13,7 @@ from xgboost import XGBClassifier
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import shap
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
 
@@ -193,3 +194,38 @@ if __name__ == "__main__":
     ax_pr.set_title("Precision-recall curve (test set)")
     plt.tight_layout()
     plt.show()
+
+    #step 8; interpreting resultd 
+    pre = best_model.named_steps["preprocess"]
+    model = best_model.named_steps["model"]
+    #"num__Age" -> "Age", "nom__Estrogen Status_Positive" -> "Estrogen Status_Positive"
+    feature_names = [n.split("__", 1)[1] for n in pre.get_feature_names_out()]
+
+    #gain importance: average loss reduction from splits on each feature
+    #keys are f0, f1, ... because the pipeline feeds XGboost a Numpy array
+    gain = model.get_booster().get_socre(importance_type="gain")
+    importance = (pd.Series({feature_names[int(k[1:])]: v for k, v in gain.items()})
+                .reindex(feature_names, fill_value=0).sort_values())
+
+    print("\nGain importance (top 10): ")
+    print(importance.sort_values(ascending=False).head(10).round(2))
+
+    #shap on the training set: explaining what the model learned without using the test set again
+    x_train_t = pd.DataFrame(pre.transform(x_train), 
+    columns=feature_names, index=x_train.index)
+    explainer = shap.TreeExplainer(model)
+    shap_values = explainer(x_train_t)
+
+    #mean |shap| ranking, plus the sign of each feature's
+    #effect (corr of valur vs SHAP)
+    mean_abs = pd.Series(np.abs(shap_values.values).mean(axis=0),
+                         index=feature_names)
+    direction = pd.Series(
+    [np.corrcoef(x_train_t[c], shap_values.values[:, i])[0, 1]
+     if x_train_t[c].std() > 0 else 0
+     for i, c in enumerate(feature_names)], index=feature_names)
+    print("\nMean |SHAP| (top 10) and direction (+ = higher value -> higher death risk):")
+
+    print(pd.DataFrame({"mena_abs_shap": mean_abs, "direction": direction}).sort_values("mean_abs_shap", ascending=False).head(10).round(3))
+
+    #plot
