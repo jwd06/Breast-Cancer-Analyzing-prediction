@@ -16,6 +16,19 @@ import pandas as pd
 import shap
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
+PLOTS_DIR = Path(__file__).parent / "plots"
+
+
+def save_figure(fig, filename: str, right: float = 1.0) -> None:
+    """Fit labels inside the figure, then save it to plots/.
+
+    tight_layout fixes the window too (SHAP leaves a fixed 1-inch left margin, which clips
+    long feature names). Saving at the figure's own dpi matters on the macOS backend: a
+    different dpi resizes the open window's canvas and crops it.
+    `right` < 1 reserves space for labels SHAP draws past the axes (bar values, f(x)).
+    """
+    fig.tight_layout(rect=(0, 0, right, 1))
+    fig.savefig(PLOTS_DIR / filename)
 
 
 def clean(data: pd.DataFrame) -> pd.DataFrame:
@@ -40,6 +53,7 @@ def clean(data: pd.DataFrame) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
+    PLOTS_DIR.mkdir(exist_ok=True)
     #read the dataset
     data = clean(pd.read_csv(DATA_PATH))
     print(data["Status"].value_counts(dropna=False))
@@ -192,40 +206,54 @@ if __name__ == "__main__":
     PrecisionRecallDisplay.from_predictions(y_test, proba, name="Tuned", ax=ax_pr, plot_chance_level=True)
     ax_roc.set_title("ROC curve (test set)")
     ax_pr.set_title("Precision-recall curve (test set)")
-    plt.tight_layout()
-    plt.show()
+    save_figure(fig, "roc_pr_curves.png")
 
-    #step 8; interpreting resultd 
+    
+    # Step 8: Model Interpretation using SHAP
+
+    # Extract trained model and preprocessor
     pre = best_model.named_steps["preprocess"]
     model = best_model.named_steps["model"]
-    #"num__Age" -> "Age", "nom__Estrogen Status_Positive" -> "Estrogen Status_Positive"
-    feature_names = [n.split("__", 1)[1] for n in pre.get_feature_names_out()]
 
-    #gain importance: average loss reduction from splits on each feature
-    #keys are f0, f1, ... because the pipeline feeds XGboost a Numpy array
-    gain = model.get_booster().get_socre(importance_type="gain")
-    importance = (pd.Series({feature_names[int(k[1:])]: v for k, v in gain.items()})
-                .reindex(feature_names, fill_value=0).sort_values())
+    # Get feature names
+    feature_names = [
+        n.split("__", 1)[1]
+        for n in pre.get_feature_names_out()
+    ]
 
-    print("\nGain importance (top 10): ")
-    print(importance.sort_values(ascending=False).head(10).round(2))
+    #tree view: share of total split gain per feature (XGBoost's default importance type)
+    gain = pd.Series(model.feature_importances_, index=feature_names).sort_values()
+    fig, ax = plt.subplots(figsize=(7, 6))
+    gain.plot.barh(ax=ax, title="XGBoost gain importance")
+    save_figure(fig, "gain_importance.png")
 
-    #shap on the training set: explaining what the model learned without using the test set again
-    x_train_t = pd.DataFrame(pre.transform(x_train), 
-    columns=feature_names, index=x_train.index)
+    # Transform training data
+    x_train_t = pd.DataFrame(
+        pre.transform(x_train),
+        columns=feature_names,
+        index=x_train.index
+    )
+
+    # Calculate SHAP values
     explainer = shap.TreeExplainer(model)
     shap_values = explainer(x_train_t)
 
-    #mean |shap| ranking, plus the sign of each feature's
-    #effect (corr of valur vs SHAP)
-    mean_abs = pd.Series(np.abs(shap_values.values).mean(axis=0),
-                         index=feature_names)
-    direction = pd.Series(
-    [np.corrcoef(x_train_t[c], shap_values.values[:, i])[0, 1]
-     if x_train_t[c].std() > 0 else 0
-     for i, c in enumerate(feature_names)], index=feature_names)
-    print("\nMean |SHAP| (top 10) and direction (+ = higher value -> higher death risk):")
+    #show=False so SHAP doesn't open the window before save_figure fixes the layout
 
-    print(pd.DataFrame({"mena_abs_shap": mean_abs, "direction": direction}).sort_values("mean_abs_shap", ascending=False).head(10).round(3))
+    # SHAP summary plot
+    plt.figure()
+    shap.plots.beeswarm(shap_values, max_display=15, show=False)
+    save_figure(plt.gcf(), "shap_beeswarm.png")
 
-    #plot
+    # Overall feature importance
+    plt.figure()
+    shap.plots.bar(shap_values, max_display=15, show=False)
+    save_figure(plt.gcf(), "shap_bar.png", right=0.95)
+
+    #single prediction: how each feature pushed the highest-risk training patient's score
+    plt.figure()
+    shap.plots.waterfall(shap_values[shap_values.values.sum(axis=1).argmax()], max_display=15, show=False)
+    save_figure(plt.gcf(), "shap_waterfall.png", right=0.93)
+
+    #open every figure at once
+    plt.show()
