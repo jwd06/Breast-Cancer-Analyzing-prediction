@@ -11,11 +11,13 @@ from sklearn.metrics import (
 from scipy.stats import randint, uniform, loguniform
 from xgboost import XGBClassifier
 import matplotlib.pyplot as plt
+import joblib
 import numpy as np
 import pandas as pd
 import shap
 
 DATA_PATH = Path(__file__).parent / "Breast_Cancer.csv"
+MODEL_PATH = Path(__file__).parent / "model.joblib"
 PLOTS_DIR = Path(__file__).parent / "plots"
 
 
@@ -128,21 +130,26 @@ if __name__ == "__main__":
 
     #step 6: hyperparameter tuning
     #distributions are (loc, scale) for uniform -> range [loc, loc + scale]
+    #widened after the first search (n_iter=60) put min_child_weight, subsample and
+    #scale_pos_weight at the edges of their ranges; that run scored CV PR-AUC 0.410 ± 0.011
     param_distributions = {
-        "model__n_estimators": randint(100, 1001),
+        "model__n_estimators": randint(50, 1501),
         "model__max_depth": randint(2, 9),
-        "model__learning_rate": loguniform(0.01, 0.3),
-        "model__subsample": uniform(0.6, 0.4),
-        "model__colsample_bytree": uniform(0.6, 0.4),
-        "model__min_child_weight": randint(1, 11),
+        "model__learning_rate": loguniform(0.005, 0.3),
+        "model__subsample": uniform(0.4, 0.6),
+        "model__colsample_bytree": uniform(0.4, 0.6),
+        "model__min_child_weight": randint(1, 31),
         "model__gamma": uniform(0, 5),
-        "model__scale_pos_weight": uniform(1, 6),
+        "model__scale_pos_weight": uniform(0.5, 6.5),
+        "model__reg_lambda": loguniform(1e-3, 10),
+        "model__reg_alpha": loguniform(1e-3, 10),
     }
 
     search = RandomizedSearchCV(
         pipeline,
         param_distributions=param_distributions,
-        n_iter=60,
+        #bigger space than the first search, so more draws
+        n_iter=150,
         #same folds as the baseline so the comparison is fair
         cv=cross_val,
         scoring={"roc_auc": "roc_auc", "pr_auc": "average_precision"},
@@ -189,6 +196,11 @@ if __name__ == "__main__":
     best_threshold = thresholds[f1.argmax()]
     print(f"\nF1-optimal threshold (out-of-fold, training set): {best_threshold:.3f}")
     report(best_threshold)
+
+    #step 9: save the tuned pipeline and its decision threshold together
+    #(without the threshold a loaded model would fall back to 0.5)
+    joblib.dump({"model": best_model, "threshold": best_threshold}, MODEL_PATH)
+    print(f"Saved model to {MODEL_PATH}")
 
     #compare against the baseline: cross_validate only fit clones, so fit it here
     pipeline.fit(x_train, y_train)
