@@ -197,7 +197,7 @@ if __name__ == "__main__":
     print(f"\nF1-optimal threshold (out-of-fold, training set): {best_threshold:.3f}")
     report(best_threshold)
 
-    #step 9: save the tuned pipeline and its decision threshold together
+    #step 8: save the tuned pipeline and its decision threshold together
     #(without the threshold a loaded model would fall back to 0.5)
     joblib.dump({"model": best_model, "threshold": best_threshold}, MODEL_PATH)
     print(f"Saved model to {MODEL_PATH}")
@@ -221,7 +221,7 @@ if __name__ == "__main__":
     save_figure(fig, "roc_pr_curves.png")
 
     
-    # Step 8: Model Interpretation using SHAP
+    # Step 9: Model Interpretation using SHAP
 
     # Extract trained model and preprocessor
     pre = best_model.named_steps["preprocess"]
