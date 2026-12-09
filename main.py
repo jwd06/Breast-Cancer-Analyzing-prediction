@@ -42,11 +42,13 @@ def clean(data: pd.DataFrame) -> pd.DataFrame:
     obj_cols = data.select_dtypes("object").columns
     data[obj_cols] = data[obj_cols].apply(lambda col: col.str.strip())
     #columns to drop from the dataset
+    #errors="ignore": a new patient scored by predict() has no Survival Months
     columns_to_drop = ["differentiate", "Survival Months"]
-    #modified data
-    data = data.drop(columns=columns_to_drop)
+    data = data.drop(columns=columns_to_drop, errors="ignore")
     #turning dead or alive to binary (Dead is the positive class)
-    data["Status"] = data["Status"].map({"Alive" : 0, "Dead" : 1})
+    #a new patient has no outcome yet, so Status is optional
+    if "Status" in data.columns:
+        data["Status"] = data["Status"].map({"Alive" : 0, "Dead" : 1})
     #convert grade to number
     data["Grade"] = data["Grade"].replace({"anaplastic; Grade IV": "4"}).astype(int)
     #verify no NaNs were introduced during cleaning
@@ -54,32 +56,27 @@ def clean(data: pd.DataFrame) -> pd.DataFrame:
     return data
 
 
-if __name__ == "__main__":
-    PLOTS_DIR.mkdir(exist_ok=True)
-    #read the dataset
-    data = clean(pd.read_csv(DATA_PATH))
-    print(data["Status"].value_counts(dropna=False))
-    print(data["Grade"].value_counts(dropna=False))
-    #features and target
-    y = data["Status"]
-    x = data.drop(columns="Status")
+def predict(new_data: pd.DataFrame, model_path: Path = MODEL_PATH) -> pd.DataFrame:
+    """Step 9: score raw patient rows with the saved model.
 
-    #train/test split
-    x_train, x_test, y_train, y_test = train_test_split(
-
-        x, y, 
-        test_size = 0.2,
-        stratify = y,
-        random_state = 42
+    `new_data` has the CSV's columns; Status, Survival Months and differentiate are optional
+    and ignored. Returns each patient's predicted probability of death and whether it reaches
+    the F1-optimal threshold saved with the model.
+    """
+    #joblib runs code on load: only pass a model.joblib this project wrote, never a downloaded one
+    saved = joblib.load(model_path)
+    x = clean(new_data).drop(columns="Status", errors="ignore")
+    proba = saved["model"].predict_proba(x)[:, 1]
+    return pd.DataFrame(
+        {"death_probability": proba, "high_risk": proba >= saved["threshold"]},
+        index=new_data.index,
     )
 
-    #test values, need to be change later 
-    print(y_train.value_counts(normalize=True))
-    print(y_test.value_counts(normalize=True))  
-    print(x_train.shape, x_test.shape)
-    print(y_train.mean(), y_test.mean())
 
-    #building a pipeline for training
+if __name__ == "__main__":
+    PLOTS_DIR.mkdir(exist_ok=True)
+
+    #column groups, used by the EDA below and by the preprocessing pipeline
     numeric = [
         "Age",
         "Tumor Size",
@@ -100,6 +97,58 @@ if __name__ == "__main__":
         "Progesterone Status"
     ]
 
+    #step 1: load and explore the raw data
+    raw = pd.read_csv(DATA_PATH)
+    print(f"Shape: {raw.shape}")
+    print(raw.head().to_string())
+    print(raw.dtypes)
+    #transposed and as a string: otherwise pandas hides middle columns behind "..."
+    print(raw.describe().T.round(1).to_string())
+    print(f"Missing values per column:\n{raw.isna().sum()}")
+    #duplicates are kept: there is no patient ID, so identical rows may be two real patients
+    print(f"Duplicate rows: {raw.duplicated().sum()}")
+
+    #step 2: clean
+    data = clean(raw)
+    print(data["Status"].value_counts(dropna=False))
+    print(data["Grade"].value_counts(dropna=False))
+
+    #Dead rate per category (overall rate is about 15%)
+    for col in ["Grade"] + ordinal + nominal:
+        rates = data.groupby(col)["Status"].agg(dead_rate="mean", patients="size")
+        print(f"\n{rates.round(3)}")
+
+    #numeric distributions, Alive vs Dead (density, so the smaller Dead group is comparable)
+    continuous = [c for c in numeric if c != "Grade"]
+    fig, axes = plt.subplots(2, 2, figsize=(10, 7))
+    for ax, col in zip(axes.flat, continuous):
+        #the columns are whole numbers: bins of a whole-number width centred on integers,
+        #otherwise some bins hold one value and others two, which draws a fake comb pattern
+        lo, hi = data[col].min(), data[col].max()
+        width = max(1, int(np.ceil((hi - lo + 1) / 30)))
+        bins = np.arange(lo, hi + width + 1, width) - 0.5
+        for status, label in [(0, "Alive"), (1, "Dead")]:
+            ax.hist(data.loc[data["Status"] == status, col], bins=bins, density=True, alpha=0.5, label=label)
+        ax.set_title(col)
+    axes.flat[0].legend()
+    fig.suptitle("Numeric features by status")
+    save_figure(fig, "numeric_distributions.png")
+
+    #features and target
+    y = data["Status"]
+    x = data.drop(columns="Status")
+
+    #step 3: train/test split
+    x_train, x_test, y_train, y_test = train_test_split(
+        x, y,
+        test_size = 0.2,
+        stratify = y,
+        random_state = 42
+    )
+    print(f"\nTrain: {len(x_train)} rows ({y_train.mean():.1%} dead), "
+          f"test: {len(x_test)} rows ({y_test.mean():.1%} dead)")
+
+    #step 4: preprocessing pipeline
     preprocessor = ColumnTransformer([
         ("num", "passthrough", numeric),
         ("ord", OrdinalEncoder(categories=[
@@ -111,13 +160,14 @@ if __name__ == "__main__":
     ])
 
     pipeline = Pipeline([
-    ("preprocess", preprocessor),
-    ("model", XGBClassifier(scale_pos_weight=(y_train == 0).sum() / (y_train == 1).sum(),
-                            eval_metric="logloss", random_state=42,
-                            #1 thread per model; parallelism comes from the search's n_jobs
-                            n_jobs=1)),
+        ("preprocess", preprocessor),
+        ("model", XGBClassifier(scale_pos_weight=(y_train == 0).sum() / (y_train == 1).sum(),
+                                eval_metric="logloss", random_state=42,
+                                #1 thread per model; parallelism comes from the search's n_jobs
+                                n_jobs=1)),
     ])
 
+    #step 5: baseline
     cross_val = StratifiedKFold(n_splits=5, shuffle=True, random_state=8)
     baseline = cross_validate(
         pipeline, x_train, y_train,
@@ -197,11 +247,6 @@ if __name__ == "__main__":
     print(f"\nF1-optimal threshold (out-of-fold, training set): {best_threshold:.3f}")
     report(best_threshold)
 
-    #step 8: save the tuned pipeline and its decision threshold together
-    #(without the threshold a loaded model would fall back to 0.5)
-    joblib.dump({"model": best_model, "threshold": best_threshold}, MODEL_PATH)
-    print(f"Saved model to {MODEL_PATH}")
-
     #compare against the baseline: cross_validate only fit clones, so fit it here
     pipeline.fit(x_train, y_train)
     baseline_proba = pipeline.predict_proba(x_test)[:, 1]
@@ -220,8 +265,19 @@ if __name__ == "__main__":
     ax_pr.set_title("Precision-recall curve (test set)")
     save_figure(fig, "roc_pr_curves.png")
 
-    
-    # Step 9: Model Interpretation using SHAP
+    #step 9: save the tuned pipeline and its decision threshold together
+    #(without the threshold a loaded model would fall back to 0.5)
+    #saved before step 8 so a plotting error can't throw away the 750-fit search
+    joblib.dump({"model": best_model, "threshold": best_threshold}, MODEL_PATH)
+    print(f"Saved model to {MODEL_PATH}")
+
+    #score a few test patients the way a new patient would be scored:
+    #raw CSV rows with the outcome columns removed
+    sample = raw.loc[x_test.index[:5]].drop(columns=["Status", "Survival Months"])
+    print("\npredict() on 5 test patients:")
+    print(predict(sample).assign(actual=y_test.loc[sample.index].map({0: "Alive", 1: "Dead"})))
+
+    #step 8: interpret the model (gain importance and SHAP)
 
     # Extract trained model and preprocessor
     pre = best_model.named_steps["preprocess"]

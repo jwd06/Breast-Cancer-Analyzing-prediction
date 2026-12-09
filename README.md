@@ -200,7 +200,20 @@ As a sanity check, the clinical features the model leans on (nodal involvement, 
 ## Next steps
 
 - **Survival analysis.** Bring `Survival Months` back as the time variable and model *when* death happens, not just whether it happened, with a Cox model or an XGBoost survival objective. This handles patients with short follow-up properly.
-- **A `predict()` helper** that takes raw rows, applies `clean()`, and returns a probability and a flag using the saved threshold.
+
+## Scoring new patients
+
+`predict()` in `main.py` loads `model.joblib`, runs `clean()` on raw rows with the same columns as the CSV, and returns a probability and a flag based on the saved 0.156 threshold. `Status`, `Survival Months` and `differentiate` can be left out, since a newly diagnosed patient doesn't have them.
+
+```python
+import pandas as pd
+from main import predict
+
+patients = pd.read_csv("Breast_Cancer.csv").head().drop(columns=["Status", "Survival Months"])
+print(predict(patients))   # columns: death_probability, high_risk
+```
+
+Only load a `model.joblib` this project created: joblib files can run code when loaded.
 
 ## Running it
 
@@ -208,19 +221,20 @@ Requires Python 3.11+.
 
 ```bash
 pip install -r requirements.txt
-python main.py      # trains, evaluates, saves model.joblib and plots/*.png, then opens the figures
-pytest -v           # runs the cleaning tests
+python main.py      # explores, trains, evaluates, saves model.joblib and plots/*.png, then opens the figures
+pytest -v           # cleaning tests; the predict() tests skip until main.py has created model.joblib
 ```
 
 Most of the run time goes to the 150-candidate search (750 model fits), which runs in parallel on all CPU cores.
 
 ```
-├── main.py               # cleaning, pipeline, baseline, tuning, evaluation, SHAP
+├── main.py               # EDA, cleaning, pipeline, baseline, tuning, evaluation, SHAP, predict()
 ├── Breast_Cancer.csv     # SEER dataset
 ├── main.ipynb            # exploratory notebook (outputs are from the earlier 60-draw search)
 ├── plots/                # figures used in this README
 ├── tests/
-│   └── test_cleaning.py  # unit tests for clean()
+│   ├── test_cleaning.py  # unit tests for clean()
+│   └── test_predict.py   # tests for predict() on sample rows
 ├── plan.md               # original project plan
 └── requirements.txt      # pandas, scikit-learn, xgboost, shap, matplotlib, pytest
 ```

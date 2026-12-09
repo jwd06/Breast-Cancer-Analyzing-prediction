@@ -38,37 +38,37 @@
 ## Plan
  
 ### 1. Load and explore
-- [ ] Load the CSV with pandas
-- [ ] Check `shape`, `dtypes`, `head()`, `describe()`
-- [ ] Check missing values (`isna().sum()`) and duplicates
-- [ ] Look at the class balance of `Status`
-- [ ] Quick EDA: distributions of numeric features, Status rate by category
+- [x] Load the CSV with pandas
+- [x] Check `shape`, `dtypes`, `head()`, `describe()`
+- [x] Check missing values (`isna().sum()`) and duplicates
+- [x] Look at the class balance of `Status`
+- [x] Quick EDA: distributions of numeric features, Status rate by category
 ### 2. Clean (pandas)
 Only steps that don't learn from the data go here.
-- [ ] Strip whitespace from column names (`data.columns.str.strip()`)
-- [ ] Strip whitespace from string values
-- [ ] Drop `differentiate` and `Survival Months`
-- [ ] Map `Status`: `{"Alive": 0, "Dead": 1}`
-- [ ] Map `Grade`: `"anaplastic; Grade IV"` to 4, then cast to int
-- [ ] Verify with `value_counts(dropna=False)`: no NaNs introduced
-- [ ] Separate `X` (features) and `y` (target)
+- [x] Strip whitespace from column names (`data.columns.str.strip()`)
+- [x] Strip whitespace from string values
+- [x] Drop `differentiate` and `Survival Months`
+- [x] Map `Status`: `{"Alive": 0, "Dead": 1}`
+- [x] Map `Grade`: `"anaplastic; Grade IV"` to 4, then cast to int
+- [x] Verify with `value_counts(dropna=False)`: no NaNs introduced
+- [x] Separate `X` (features) and `y` (target)
 ### 3. Train/test split
-- [ ] `train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)`
-- [ ] Lock the test set away until step 7
+- [x] `train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)`
+- [x] Lock the test set away until step 7
 ### 4. Preprocessing pipeline
-- [ ] Define column groups: numeric, ordinal, nominal
-- [ ] Build a `ColumnTransformer`:
+- [x] Define column groups: numeric, ordinal, nominal
+- [x] Build a `ColumnTransformer`:
   - numeric: passthrough (XGBoost needs no scaling)
   - ordinal: `OrdinalEncoder` with explicit category order (T1 < T2 < T3 < T4, etc.)
   - nominal: `OneHotEncoder(handle_unknown="ignore")`
-- [ ] Chain the preprocessor and `XGBClassifier` in a single `Pipeline`
+- [x] Chain the preprocessor and `XGBClassifier` in a single `Pipeline`
 ### 5. Baseline model
-- [ ] Fit the pipeline with default XGBoost params plus `scale_pos_weight ≈ 3408/616 ≈ 5.5`
-- [ ] Score with 5-fold `StratifiedKFold` cross-validation on the training set (ROC-AUC, PR-AUC)
-- [ ] Record the baseline to compare against after tuning
+- [x] Fit the pipeline with default XGBoost params plus `scale_pos_weight ≈ 3408/616 ≈ 5.5`
+- [x] Score with 5-fold `StratifiedKFold` cross-validation on the training set (ROC-AUC, PR-AUC)
+- [x] Record the baseline to compare against after tuning
 ### 6. Hyperparameter tuning
-- [ ] `RandomizedSearchCV` (or Optuna) over the pipeline, with `StratifiedKFold(5)` and `scoring="roc_auc"` or `"average_precision"`
-- [ ] Search space (prefix with `model__`):
+- [x] `RandomizedSearchCV` (or Optuna) over the pipeline, with `StratifiedKFold(5)` and `scoring="roc_auc"` or `"average_precision"`
+- [x] Search space (prefix with `model__`; ranges later widened and reg_lambda/reg_alpha added, see main.py):
   - `n_estimators`: 100–1000
   - `max_depth`: 2–8
   - `learning_rate`: 0.01–0.3
@@ -77,22 +77,22 @@ Only steps that don't learn from the data go here.
   - `min_child_weight`: 1–10
   - `gamma`: 0–5
   - `scale_pos_weight`: 1–7
-- [ ] Inspect `best_params_` and `best_score_`
-- [ ] Final model = `search.best_estimator_` (already refit on the full training set)
+- [x] Inspect `best_params_` and `best_score_`
+- [x] Final model = `search.best_estimator_` (already refit on the full training set)
 ### 7. Evaluate on the test set (once)
-- [ ] `predict_proba` on `X_test`
-- [ ] ROC-AUC and PR-AUC
-- [ ] Classification report (precision / recall / F1 for the Dead class)
-- [ ] Confusion matrix
-- [ ] ROC and precision-recall curves
-- [ ] Optional: tune the decision threshold to trade precision for recall
-- [ ] Compare against the baseline from step 5
+- [x] `predict_proba` on `X_test`
+- [x] ROC-AUC and PR-AUC
+- [x] Classification report (precision / recall / F1 for the Dead class)
+- [x] Confusion matrix
+- [x] ROC and precision-recall curves
+- [x] Optional: tune the decision threshold to trade precision for recall
+- [x] Compare against the baseline from step 5
 ### 8. Interpret
-- [ ] XGBoost feature importance (gain)
-- [ ] SHAP summary plot for global feature effects
-- [ ] Sanity-check results against clinical knowledge (e.g. node positivity, stage, and hormone status should matter)
+- [x] XGBoost feature importance (gain)
+- [x] SHAP summary plot for global feature effects
+- [x] Sanity-check results against clinical knowledge (e.g. node positivity, stage, and hormone status should matter)
 ### 9. Save and predict
-- [ ] Save the pipeline with `joblib.dump(best_model, "model.joblib")`
-- [ ] Write a `predict(new_data)` helper that applies the step 2 cleaning, then `best_model.predict_proba`
-- [ ] Test it on a few sample rows
+- [x] Save the pipeline with `joblib.dump(best_model, "model.joblib")` (saved together with the decision threshold)
+- [x] Write a `predict(new_data)` helper that applies the step 2 cleaning, then `best_model.predict_proba`
+- [x] Test it on a few sample rows
 ---
