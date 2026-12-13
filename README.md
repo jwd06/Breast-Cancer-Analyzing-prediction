@@ -43,7 +43,7 @@ Two columns are dropped before modelling.
 
 ## Turning columns into numbers
 
-XGBoost needs numeric input. The 14 remaining features are split into three groups, each handled by its own transformer inside a scikit-learn `ColumnTransformer`:
+XGBoost needs numeric input. The 13 remaining features are split into three groups, each handled by its own transformer inside a scikit-learn `ColumnTransformer`:
 
 | Group | Columns | Transformer | Why |
 |---|---|---|---|
@@ -213,7 +213,19 @@ patients = pd.read_csv("Breast_Cancer.csv").head().drop(columns=["Status", "Surv
 print(predict(patients))   # columns: death_probability, high_risk
 ```
 
-Only load a `model.joblib` this project created: joblib files can run code when loaded.
+Only load a `model.joblib` this project created: joblib files can run code when loaded. The committed `model.joblib` is the one this project trained.
+
+## Web app
+
+`streamlit_app/app.py` is a one-page front end for the saved model. You enter a patient's details, and it shows the estimated probability of death during follow-up, the higher-risk flag (using the saved 0.156 threshold), and a per-patient SHAP chart of which inputs moved the estimate. A "How reliable is this?" section shows ROC and precision-recall curves and the recall and precision at the threshold. These are computed from `model.joblib` on the same held-out test split `main.py` uses, so they update when you retrain.
+
+```bash
+pip install -r requirements.txt
+python main.py                       # only if model.joblib is missing
+streamlit run streamlit_app/app.py   # run from the repo root so .streamlit/config.toml (the theme) loads
+```
+
+The page predicts a yes/no outcome, not survival time, and is a student project on public data, not a medical tool. Stages are picked by hand and are not derived from tumour size or node counts.
 
 ## Running it
 
@@ -230,13 +242,18 @@ Most of the run time goes to the 150-candidate search (750 model fits), which ru
 ```
 ├── main.py               # EDA, cleaning, pipeline, baseline, tuning, evaluation, SHAP, predict()
 ├── Breast_Cancer.csv     # SEER dataset
+├── streamlit_app/
+│   ├── app.py            # Streamlit page: form, risk estimate, SHAP chart, reliability curves
+│   └── particle_hero.py  # animated hero and background section
+├── .streamlit/config.toml # page theme
+├── model.joblib          # saved pipeline + threshold (committed so the app runs without retraining)
 ├── main.ipynb            # exploratory notebook (outputs are from the earlier 60-draw search)
 ├── plots/                # figures used in this README
 ├── tests/
 │   ├── test_cleaning.py  # unit tests for clean()
 │   └── test_predict.py   # tests for predict() on sample rows
 ├── plan.md               # original project plan
-└── requirements.txt      # pandas, scikit-learn, xgboost, shap, matplotlib, pytest
+└── requirements.txt      # pandas, scikit-learn, xgboost, shap, matplotlib, streamlit, pytest
 ```
 
-Built with pandas, scikit-learn (`Pipeline`, `ColumnTransformer`, `RandomizedSearchCV`), XGBoost and SHAP.
+Built with pandas, scikit-learn (`Pipeline`, `ColumnTransformer`, `RandomizedSearchCV`), XGBoost, SHAP and Streamlit.
