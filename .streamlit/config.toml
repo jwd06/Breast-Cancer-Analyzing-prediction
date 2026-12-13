@@ -1,0 +1,22 @@
+[theme]
+base = "dark"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#141414"
+textColor = "#FFFFFF"
+primaryColor = "#8052FF"
+borderColor = "#262626"
+showWidgetBorder = false
+linkColor = "#FFB829"
+linkUnderline = false
+orangeColor = "#FFB829"
+violetColor = "#8052FF"
+
+# Inter stands in for PP Neue Montreal, which needs a licence.
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@200;400;600;700&display=swap, sans-serif"
+headingFontWeights = 400
+headingFontSizes = ["4.875rem", "2.625rem", "1.5rem"]
+baseRadius = "12px"
+buttonRadius = "24px"
+metricValueFontSize = "3rem"
+metricValueFontWeight = 400
+chartCategoricalColors = ["#8052FF", "#FFB829", "#15846E", "#FFFFFF"]

@@ -3,7 +3,7 @@ import pytest
 
 from main import DATA_PATH, MODEL_PATH, clean, predict
 
-#model.joblib is gitignored, so CI has no model to load; run `python main.py` to create it
+#model.joblib is committed; these tests skip if it is missing (run `python main.py` to create it)
 needs_model = pytest.mark.skipif(not MODEL_PATH.exists(), reason="run main.py to create model.joblib")
 
 
